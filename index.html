@@ -57,25 +57,11 @@
 
   <!-- Lightbox -->
   <div class="lightbox" id="lightbox" hidden>
-    <div class="lightbox-scrim" data-close="1"></div>
-    <div class="lightbox-tools">
-      <button class="lightbox-tool" id="lbDownload" type="button" aria-label="Download full resolution JPEG" title="Download full resolution JPEG">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
-      </button>
-      <button class="lightbox-tool" id="lbClose" type="button" aria-label="Close">
-        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
-    </div>
+    <div class="lightbox-scrim" id="lbScrim"></div>
 
-    <div class="lightbox-stage">
-      <div class="lightbox-main">
-        <div class="lightbox-image-wrap">
-          <img id="lbImage" alt="">
-        </div>
-        <div class="caption-card" id="lbCaptionCard">
-          <p class="caption-text" id="lbCaption"></p>
-          <span class="caption-meta" id="lbMeta"></span>
-        </div>
+    <div class="lightbox-stage" id="lbStage" data-close="1">
+      <div class="lightbox-image-wrap" data-close="1">
+        <img id="lbImage" alt="" draggable="false">
       </div>
 
       <aside class="owner-panel" id="lbOwnerTools" hidden>
@@ -90,6 +76,23 @@
           <button class="btn btn-sm btn-quiet danger" id="lbDelete" type="button">Delete photo</button>
         </div>
       </aside>
+    </div>
+
+    <div class="caption-card" id="lbCaptionCard">
+      <p class="caption-text" id="lbCaption"></p>
+      <span class="caption-meta" id="lbMeta"></span>
+    </div>
+
+    <div class="lightbox-tools">
+      <button class="lightbox-tool" id="lbEdit" type="button" aria-label="Edit caption and visibility" title="Edit" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>
+      </button>
+      <button class="lightbox-tool" id="lbDownload" type="button" aria-label="Download full resolution JPEG" title="Download full resolution JPEG">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19h16"/></svg>
+      </button>
+      <button class="lightbox-tool" id="lbClose" type="button" aria-label="Close">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
 
     <div class="lightbox-nav-group">
