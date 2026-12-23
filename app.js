@@ -22,7 +22,10 @@ const el = {
   uploadBtn: document.getElementById('uploadBtn'),
   sessionPill: document.getElementById('sessionPill'),
   lightbox: document.getElementById('lightbox'),
+  lbScrim: document.getElementById('lbScrim'),
+  lbStage: document.getElementById('lbStage'),
   lbImage: document.getElementById('lbImage'),
+  lbEdit: document.getElementById('lbEdit'),
   lbCaptionCard: document.getElementById('lbCaptionCard'),
   lbCaption: document.getElementById('lbCaption'),
   lbMeta: document.getElementById('lbMeta'),
@@ -729,10 +732,60 @@ async function savePhotoToDevice(photo) {
  * Lightbox
  * ------------------------------------------------------------------ */
 
+// The photo fills the screen and everything else floats over it. The caption
+// and buttons show when a photo opens or the pointer moves, then fade so the
+// photo is left on its own. On a touch screen a tap brings them back.
+const CHROME_IDLE_MS = 2800;
+const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+const lb = {
+  chromeTimer: null,
+  slideFrom: 0,          // 1 = arriving from the right, -1 = from the left
+  ignoreNextPop: false,
+  suppressClickUntil: 0,
+  gesture: null,
+  // The edit panel is open by default where there is room beside the photo,
+  // and tucked behind the pencil on a small screen. The choice is remembered
+  // for the session either way.
+  panelOpen: (() => {
+    const saved = sessionStorage.getItem('photos.lbPanel');
+    if (saved !== null) return saved === '1';
+    return window.matchMedia('(min-width: 821px)').matches;
+  })()
+};
+
+function showChrome() {
+  el.lightbox.classList.remove('chrome-hidden');
+  clearTimeout(lb.chromeTimer);
+  lb.chromeTimer = setTimeout(hideChrome, CHROME_IDLE_MS);
+}
+
+function hideChrome() {
+  clearTimeout(lb.chromeTimer);
+  if (el.lightbox.hidden) return;
+  // Stay put while the edit panel is in use or the cursor is resting on a button
+  const busy = el.lightbox.classList.contains('panel-open')
+    || (canHover && el.lightbox.querySelector('.lightbox-tool:hover, .lightbox-nav:hover'));
+  if (busy) {
+    lb.chromeTimer = setTimeout(hideChrome, CHROME_IDLE_MS);
+    return;
+  }
+  el.lightbox.classList.add('chrome-hidden');
+}
+
+function setPanelOpen(open) {
+  const owner = isOwner();
+  const shown = owner && open;
+  el.lbEdit.hidden = !owner;
+  el.lbEdit.classList.toggle('active', shown);
+  el.lbOwnerTools.hidden = !shown;
+  el.lightbox.classList.toggle('panel-open', shown);
+}
+
 function openLightbox(index) {
-  state.lightboxIndex = index;
   const photo = state.photos[index];
   if (!photo) return;
+  const wasClosed = el.lightbox.hidden;
+  state.lightboxIndex = index;
 
   showPhoto(photo);
   el.lbImage.alt = photo.caption || 'Photo';
@@ -743,9 +796,8 @@ function openLightbox(index) {
   // An empty card is just a floating grey box over the photo
   el.lbCaptionCard.hidden = !caption && !meta;
 
-  const owner = isOwner();
-  el.lbOwnerTools.hidden = !owner;
-  if (owner) {
+  setPanelOpen(lb.panelOpen);
+  if (isOwner()) {
     el.lbCaptionInput.value = photo.caption || '';
     el.lbInGallery.checked = !!photo.showInGallery;
   }
@@ -756,50 +808,211 @@ function openLightbox(index) {
 
   el.lightbox.hidden = false;
   document.body.style.overflow = 'hidden';
+  showChrome();
   warmNeighbours(index);
+
+  // Give the phone's back button something to undo, so it closes the photo
+  // instead of leaving the page
+  if (wasClosed) {
+    try { history.pushState({ lightbox: true }, ''); } catch (err) { /* not fatal */ }
+  }
 }
 
-function closeLightbox() {
+function closeLightbox(fromHistory) {
+  if (el.lightbox.hidden) return;
   el.lightbox.hidden = true;
-  el.lbImage.src = '';
+  clearTimeout(lb.chromeTimer);
+  resetDrag();
+  el.lbImage.removeAttribute('src');
   state.lightboxIndex = -1;
   document.body.style.overflow = '';
+
+  // Closed some other way than the back button: drop the entry opening added
+  if (fromHistory !== true && history.state && history.state.lightbox) {
+    lb.ignoreNextPop = true;
+    history.back();
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (lb.ignoreNextPop) { lb.ignoreNextPop = false; return; }
+  closeLightbox(true);
+});
+
+// Size the frame from the photo's own pixel dimensions. styles.css turns these
+// into "as large as the screen allows, but never past native resolution".
+function setImageBox(width, height) {
+  if (width > 0 && height > 0) {
+    el.lbImage.style.setProperty('--pw', width);
+    el.lbImage.style.setProperty('--ph', height);
+    el.lbImage.classList.add('sized');
+  } else {
+    el.lbImage.classList.remove('sized');
+  }
 }
 
 // Paint the best image already in hand, then upgrade to the full size when it
 // arrives, provided the user has not moved on in the meantime.
 function showPhoto(photo) {
-  el.lbImage.dataset.photoId = photo.id;
-  if (isReady(photo.full)) {
-    el.lbImage.classList.remove('is-preview');
-    el.lbImage.src = photo.full;
-  } else if (isReady(photo.preview)) {
-    el.lbImage.classList.add('is-preview');
-    el.lbImage.src = photo.preview;
-  } else {
-    el.lbImage.classList.add('is-preview');
-    el.lbImage.src = photo.preview || photo.full;
+  const img = el.lbImage;
+  img.dataset.photoId = photo.id;
+  setImageBox(photo.width, photo.height);
+
+  const fullReady = isReady(photo.full);
+  const url = fullReady ? photo.full : (photo.preview || photo.full);
+  img.classList.toggle('is-preview', !fullReady);
+  img.classList.toggle('pending', !isReady(url));
+  img.src = url;
+
+  if (lb.slideFrom) {
+    img.classList.remove('from-left', 'from-right');
+    void img.offsetWidth; // restart the animation
+    img.classList.add(lb.slideFrom > 0 ? 'from-right' : 'from-left');
+    lb.slideFrom = 0;
   }
 
   const wanted = photo.id;
-  preload(photo.full).then(() => {
+  preload(photo.full).then(loaded => {
     const current = state.photos[state.lightboxIndex];
-    if (!current || current.id !== wanted) return; // moved on already
-    el.lbImage.src = photo.full;
-    el.lbImage.classList.remove('is-preview');
+    if (!loaded || !current || current.id !== wanted) return; // failed, or moved on already
+    img.src = photo.full;
+    img.classList.remove('is-preview');
   });
 }
+
+el.lbImage.addEventListener('load', () => {
+  const img = el.lbImage;
+  imageReady.add(img.getAttribute('src'));
+  img.classList.remove('pending');
+
+  const nw = img.naturalWidth;
+  const nh = img.naturalHeight;
+  const photo = state.photos[state.lightboxIndex];
+  if (!nw || !nh || !photo) return;
+
+  if (!(photo.width > 0 && photo.height > 0)) {
+    setImageBox(nw, nh);
+    return;
+  }
+  // The stored size can be the sensor's rather than the upright photo's for
+  // some camera files. What was actually delivered wins.
+  const off = (a, b) => Math.abs(a - b) / b > 0.03;
+  if (off(photo.width / photo.height, nw / nh)) {
+    if (!off(photo.height / photo.width, nw / nh)) setImageBox(photo.height, photo.width);
+    else setImageBox(nw, nh);
+  }
+});
+el.lbImage.addEventListener('error', () => el.lbImage.classList.remove('pending'));
 
 function step(delta) {
   if (state.lightboxIndex < 0 || state.photos.length === 0) return;
   const next = (state.lightboxIndex + delta + state.photos.length) % state.photos.length;
+  lb.slideFrom = delta > 0 ? 1 : -1;
   openLightbox(next);
 }
 
 el.lightbox.addEventListener('click', e => {
+  if (Date.now() < lb.suppressClickUntil) return; // the tail end of a swipe
+  if (e.target === el.lbImage) {
+    // Tapping the photo toggles the caption and buttons on a touch screen
+    if (!canHover) {
+      if (el.lightbox.classList.contains('chrome-hidden')) showChrome();
+      else hideChrome();
+    }
+    return;
+  }
   if (e.target.dataset.close) closeLightbox();
 });
+el.lightbox.addEventListener('mousemove', () => { if (canHover) showChrome(); });
 el.lbClose.addEventListener('click', closeLightbox);
+
+el.lbEdit.addEventListener('click', () => {
+  lb.panelOpen = !el.lightbox.classList.contains('panel-open');
+  sessionStorage.setItem('photos.lbPanel', lb.panelOpen ? '1' : '0');
+  setPanelOpen(lb.panelOpen);
+  showChrome();
+});
+
+/* Swipe left or right to move between photos, down to close. */
+
+const SWIPE_COMMIT = 60;   // px sideways before letting go counts as a swipe
+const CLOSE_COMMIT = 110;  // px downwards before letting go closes
+
+function isZoomed() {
+  return !!(window.visualViewport && window.visualViewport.scale > 1.02);
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', () => {
+    el.lightbox.classList.toggle('zoomed', isZoomed());
+  });
+}
+
+function resetDrag(animate) {
+  const img = el.lbImage;
+  img.classList.remove('dragging');
+  if (animate) {
+    img.classList.add('settling');
+    setTimeout(() => img.classList.remove('settling'), 220);
+  }
+  img.style.transform = '';
+  el.lbScrim.style.opacity = '';
+  lb.gesture = null;
+}
+
+el.lbStage.addEventListener('touchstart', e => {
+  // Two fingers is a pinch, and a zoomed-in photo is being panned, not swiped
+  if (e.touches.length !== 1 || isZoomed() || e.target.closest('.owner-panel')) {
+    if (lb.gesture) resetDrag(true);
+    return;
+  }
+  const t = e.touches[0];
+  lb.gesture = { x: t.clientX, y: t.clientY, dx: 0, dy: 0, axis: null, at: Date.now() };
+}, { passive: true });
+
+el.lbStage.addEventListener('touchmove', e => {
+  const g = lb.gesture;
+  if (!g) return;
+  if (e.touches.length !== 1) { resetDrag(true); return; }
+  const t = e.touches[0];
+  g.dx = t.clientX - g.x;
+  g.dy = t.clientY - g.y;
+
+  if (!g.axis) {
+    if (Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8) return; // still a tap
+    g.axis = Math.abs(g.dx) > Math.abs(g.dy) ? 'x' : 'y';
+    el.lbImage.classList.add('dragging');
+  }
+
+  if (g.axis === 'x') {
+    // With nowhere to go the photo resists instead of following
+    const pull = state.photos.length > 1 ? g.dx : g.dx * 0.25;
+    el.lbImage.style.transform = `translateX(${pull}px)`;
+  } else {
+    const down = Math.max(0, g.dy);
+    el.lbImage.style.transform = `translateY(${down}px) scale(${1 - Math.min(down / 1400, 0.12)})`;
+    el.lbScrim.style.opacity = String(1 - Math.min(down / 420, 0.6));
+  }
+}, { passive: true });
+
+function endGesture() {
+  const g = lb.gesture;
+  if (!g) return;
+  if (!g.axis) { lb.gesture = null; return; } // a tap, the click handler has it
+  lb.suppressClickUntil = Date.now() + 400;
+  const flick = Date.now() - g.at < 260;
+
+  if (g.axis === 'x' && state.photos.length > 1
+      && (Math.abs(g.dx) > SWIPE_COMMIT || (flick && Math.abs(g.dx) > 24))) {
+    resetDrag(false);
+    step(g.dx < 0 ? 1 : -1);
+  } else if (g.axis === 'y' && (g.dy > CLOSE_COMMIT || (flick && g.dy > 48))) {
+    closeLightbox();
+  } else {
+    resetDrag(true);
+  }
+}
+el.lbStage.addEventListener('touchend', endGesture);
+el.lbStage.addEventListener('touchcancel', () => { if (lb.gesture) resetDrag(true); });
 
 el.lbDownload.addEventListener('click', async () => {
   const photo = state.photos[state.lightboxIndex];
@@ -820,7 +1033,9 @@ el.lbNext.addEventListener('click', () => step(1));
 
 document.addEventListener('keydown', e => {
   if (!el.lightbox.hidden) {
-    if (e.key === 'Escape') closeLightbox();
+    if (e.key === 'Escape') { closeLightbox(); return; }
+    // Arrow keys belong to the caption box while it is being typed in
+    if (e.target.closest && e.target.closest('textarea, input')) return;
     if (e.key === 'ArrowLeft') step(-1);
     if (e.key === 'ArrowRight') step(1);
     return;
@@ -1510,6 +1725,7 @@ document.getElementById('year').textContent = new Date().getFullYear();
 el.density.querySelectorAll('.density-btn').forEach(b => {
   b.classList.toggle('active', Number(b.dataset.cols) === state.cols);
 });
+if (history.state && history.state.lightbox) history.replaceState(null, '');
 loadOwner();
 readHash();
 render();

@@ -63,6 +63,16 @@ always has something correct to paint immediately, and the full size for the
 photos either side is fetched ahead of the arrow keys. Selected photos can
 also be made public or private in bulk.
 
+The full-size view gives the photo the whole screen. It is sized from the
+photo's stored pixel dimensions, so it is as large as the screen allows but
+never larger than its own resolution, and the stand-in and the full file take
+up the same box so nothing jumps when one replaces the other. The caption and
+buttons float over the photo and fade after a few seconds; moving the mouse
+brings them back, and on a touch screen a tap does. Swiping left or right moves
+between photos, swiping down closes, and so does the phone's back button. The
+edit panel sits behind a pencil button, open by default on a wide screen and
+closed on a small one.
+
 Only photos that are in the public gallery carry a badge, and only inside
 an album, since everything in the gallery is public by definition.
 
